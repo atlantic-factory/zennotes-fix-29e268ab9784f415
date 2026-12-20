@@ -29,6 +29,7 @@ import { assetMoveTargetDir, buildMoveAssetPrompt } from "../lib/move-asset";
 import { buildTagTree, countListedTags, extractTags, flattenTagTree } from "../lib/tags";
 import { isTypstPreamblePath, resolveTypstPreambleFolder } from "../lib/typst-preamble";
 import { focusEditorNormalMode } from "../lib/editor-focus";
+import { focusSidebarPanel } from "../lib/sidebar-focus";
 import type { AssetMeta, FolderColorId, FolderEntry, FolderIconId, NoteFolder, NoteMeta } from "@shared/ipc";
 import type { NoteSortOrder } from "../store";
 import { isArchiveTabPath } from "@shared/archive";
@@ -359,6 +360,28 @@ export function sidebarSelectedRowClass(cursorHere: boolean | undefined): string
   return `${cursorHere ? "vim-cursor-on-selected " : ""}bg-accent/[0.09] text-ink-900`;
 }
 
+/**
+ * A plain click on a note row in the tree: open the note (a preview tab where
+ * tabs are on) and leave the keyboard on the tree, as a click in VS Code's
+ * explorer does, so the arrows move on from the clicked row and Delete moves
+ * it to the Trash, as the docs describe. The click used to hand the keyboard
+ * to the editor (#599), which named the editor the focused panel whether or
+ * not it took focus; when it did not, focus stayed on the row, the sidebar's
+ * keys stood down, and the arrows only scrolled the tree until Tab moved
+ * focus. Naming the sidebar the focused panel is not enough on its own: the
+ * keys follow DOM focus, so once the note is open the tree takes it for real
+ * (focusSidebarPanel), wherever the click or the opening left it.
+ * Double-click, Enter and Escape still give the editor the keyboard.
+ */
+export async function openNoteFromTreeClick(
+  path: string,
+  open: (path: string) => Promise<unknown>,
+): Promise<void> {
+  useStore.getState().setFocusedPanel("sidebar");
+  await open(path);
+  focusSidebarPanel();
+}
+
 function folderSelectionKey(folder: NoteFolder, subpath: string): string {
   return `folder:${folder}:${encodeURIComponent(subpath)}`;
 }
@@ -640,9 +663,15 @@ export function Sidebar(): JSX.Element {
       // is nothing to preview, so fall back to a plain open.
       const opened = tabsEnabled ? previewNote(path) : selectNote(path);
       // Every keyboard opener (VimNav Enter, palettes, gt) hands the keyboard
-      // to the editor afterwards; the mouse click was the one path that left
-      // focus on the clicked row, so typing kept driving the sidebar. (#599)
+      // to the editor afterwards, and so does a Favorites row (#599). A note
+      // row in the tree keeps it instead; see openNoteFromTreeClick.
       void opened.then(() => focusEditorNormalMode());
+    },
+    [previewNote, selectNote, tabsEnabled],
+  );
+  const handleSelectTreeNote = useCallback(
+    (path: string): void => {
+      void openNoteFromTreeClick(path, tabsEnabled ? previewNote : selectNote);
     },
     [previewNote, selectNote, tabsEnabled],
   );
@@ -890,11 +919,17 @@ export function Sidebar(): JSX.Element {
       primaryAction: () => void,
     ): void => {
       const key = selectionKeyForItem(item);
+      // A Shift- or Cmd/Ctrl-click builds a selection for the sidebar's keys
+      // (Delete trashes it with one confirm), so the tree takes the keyboard,
+      // as a plain click on a note does (openNoteFromTreeClick). Left to the
+      // click, focus stayed wherever the browser put it, the editor included,
+      // and there Delete edits text.
       if (event.shiftKey) {
         event.preventDefault();
         const anchor = selectionAnchorKeyRef.current ?? key;
         setSelectedSidebarKeys(selectSidebarRange(anchor, key));
         setSelectionAnchorKey(anchor);
+        focusSidebarPanel();
         return;
       }
       if (event.metaKey || event.ctrlKey) {
@@ -906,6 +941,7 @@ export function Sidebar(): JSX.Element {
           return next;
         });
         setSelectionAnchorKey(key);
+        focusSidebarPanel();
         return;
       }
       setSelectedSidebarKeys(new Set());
@@ -3597,7 +3633,7 @@ export function Sidebar(): JSX.Element {
             showNotes={unifiedSidebar}
             selectedPath={selectedPath}
             vaultRoot={vault?.root ?? null}
-            onSelectNote={handleSelectNote}
+            onSelectNote={handleSelectTreeNote}
             onOpenAsset={openAssetInTab}
             onNoteContextMenu={openNoteMenu}
             onAssetContextMenu={openAssetMenu}
@@ -3648,7 +3684,7 @@ export function Sidebar(): JSX.Element {
             selectedKeys={selectedSidebarKeys}
             sidebarFocused={cursorDrawn}
             showSidebarChevrons={showSidebarChevrons}
-            onSelectNote={handleSelectNote}
+            onSelectNote={handleSelectTreeNote}
             onSelectItem={handleSidebarItemSelect}
             onNoteContextMenu={openNoteMenu}
             dragPayloadForItem={dragPayloadForItem}
@@ -3683,7 +3719,7 @@ export function Sidebar(): JSX.Element {
                 showNotes={unifiedSidebar}
                 selectedPath={selectedPath}
                 vaultRoot={vault?.root ?? null}
-                onSelectNote={handleSelectNote}
+                onSelectNote={handleSelectTreeNote}
                 onOpenAsset={openAssetInTab}
                 onNoteContextMenu={openNoteMenu}
                 onAssetContextMenu={openAssetMenu}
@@ -3717,7 +3753,7 @@ export function Sidebar(): JSX.Element {
               showNotes={unifiedSidebar}
               selectedPath={selectedPath}
               vaultRoot={vault?.root ?? null}
-              onSelectNote={handleSelectNote}
+              onSelectNote={handleSelectTreeNote}
               onOpenAsset={openAssetInTab}
               onNoteContextMenu={openNoteMenu}
               onAssetContextMenu={openAssetMenu}
@@ -5357,9 +5393,8 @@ const NoteLeaf = memo(function NoteLeaf({
     [note.path, onSelectItem, onSelectNote],
   );
   const handleDoubleClick = useCallback(() => {
-    // Double click keeps the note open as a permanent tab (VS Code-style).
-    // The second press re-focused the row after the first click's editor
-    // hand-off, so hand the keyboard back once more. (#599)
+    // Double click keeps the note open as a permanent tab and, as in VS Code,
+    // gives the editor the keyboard; a single click leaves it on the tree.
     void openNotePermanent(note.path).then(() => focusEditorNormalMode());
   }, [note.path, openNotePermanent]);
   const handleContextMenu = useCallback(
