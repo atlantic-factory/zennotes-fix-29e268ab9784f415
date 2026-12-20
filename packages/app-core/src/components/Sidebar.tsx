@@ -919,11 +919,17 @@ export function Sidebar(): JSX.Element {
       primaryAction: () => void,
     ): void => {
       const key = selectionKeyForItem(item);
+      // A Shift- or Cmd/Ctrl-click builds a selection for the sidebar's keys
+      // (Delete trashes it with one confirm), so the tree takes the keyboard,
+      // as a plain click on a note does (openNoteFromTreeClick). Left to the
+      // click, focus stayed wherever the browser put it, the editor included,
+      // and there Delete edits text.
       if (event.shiftKey) {
         event.preventDefault();
         const anchor = selectionAnchorKeyRef.current ?? key;
         setSelectedSidebarKeys(selectSidebarRange(anchor, key));
         setSelectionAnchorKey(anchor);
+        focusSidebarPanel();
         return;
       }
       if (event.metaKey || event.ctrlKey) {
@@ -935,6 +941,7 @@ export function Sidebar(): JSX.Element {
           return next;
         });
         setSelectionAnchorKey(key);
+        focusSidebarPanel();
         return;
       }
       setSelectedSidebarKeys(new Set());
