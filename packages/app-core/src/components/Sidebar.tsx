@@ -29,6 +29,7 @@ import { assetMoveTargetDir, buildMoveAssetPrompt } from "../lib/move-asset";
 import { buildTagTree, countListedTags, extractTags, flattenTagTree } from "../lib/tags";
 import { isTypstPreamblePath, resolveTypstPreambleFolder } from "../lib/typst-preamble";
 import { focusEditorNormalMode } from "../lib/editor-focus";
+import { focusSidebarPanel } from "../lib/sidebar-focus";
 import type { AssetMeta, FolderColorId, FolderEntry, FolderIconId, NoteFolder, NoteMeta } from "@shared/ipc";
 import type { NoteSortOrder } from "../store";
 import { isArchiveTabPath } from "@shared/archive";
@@ -367,14 +368,18 @@ export function sidebarSelectedRowClass(cursorHere: boolean | undefined): string
  * to the editor (#599), which named the editor the focused panel whether or
  * not it took focus; when it did not, focus stayed on the row, the sidebar's
  * keys stood down, and the arrows only scrolled the tree until Tab moved
- * focus. Double-click, Enter and Escape still give the editor the keyboard.
+ * focus. Naming the sidebar the focused panel is not enough on its own: the
+ * keys follow DOM focus, so once the note is open the tree takes it for real
+ * (focusSidebarPanel), wherever the click or the opening left it.
+ * Double-click, Enter and Escape still give the editor the keyboard.
  */
-export function openNoteFromTreeClick(
+export async function openNoteFromTreeClick(
   path: string,
   open: (path: string) => Promise<unknown>,
-): Promise<unknown> {
+): Promise<void> {
   useStore.getState().setFocusedPanel("sidebar");
-  return open(path);
+  await open(path);
+  focusSidebarPanel();
 }
 
 function folderSelectionKey(folder: NoteFolder, subpath: string): string {
